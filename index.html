@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>QR Attendance Scanner</title>
+  <title>QR & Face Attendance</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
   <style>
     :root {
       --primary: #4f46e5;
@@ -35,11 +36,19 @@
     .strict-row { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); }
     .strict-row input { width: 16px; height: 16px; accent-color: var(--primary); }
 
+    .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+    .mode-btn { padding: 9px 6px; border: none; border-radius: 8px; background: #e2e8f0; color: var(--text); font-weight: 600; font-size: 0.82rem; cursor: pointer; }
+    .mode-btn.active { background: var(--primary); color: #fff; }
+
     #reader { width: 100%; border-radius: 10px; overflow: hidden; background: #0f172a; min-height: 240px; }
+    .video-wrap { position: relative; width: 100%; border-radius: 10px; overflow: hidden; background: #0f172a; min-height: 240px; display: flex; align-items: center; justify-content: center; }
+    .video-wrap video { width: 100%; display: block; border-radius: 10px; }
+    .video-wrap canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
 
     .controls { display: flex; gap: 8px; margin-top: 10px; }
     button { flex: 1; padding: 10px 12px; border: none; border-radius: 8px; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
     .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: var(--success); color: #fff; }
     .btn-stop { background: #e2e8f0; color: var(--text); }
     .btn-export { background: #0f766e; color: #fff; margin-top: 10px; width: 100%; font-size: 0.85rem; padding: 9px; }
 
@@ -47,7 +56,12 @@
     .manual-row input { flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; }
     .manual-row button { flex: 0 0 auto; padding: 10px 16px; }
 
-    .status-box { padding: 12px; border-radius: 8px; font-size: 0.92rem; font-weight: 600; text-align: center; margin-top: 10px; display: none; }
+    .enroll-box { display: flex; flex-direction: column; gap: 10px; }
+    .enroll-box select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.92rem; background: #fff; }
+    .upload-label { display: block; text-align: center; padding: 10px; border: 1.5px dashed #94a3b8; border-radius: 8px; font-size: 0.85rem; color: var(--muted); cursor: pointer; }
+    .upload-label input { display: none; }
+
+    .status-box { padding: 12px; border-radius: 8px; font-size: 0.9rem; font-weight: 600; text-align: center; margin-top: 10px; display: none; }
     .status-success { display: block; background: #dcfce7; color: #166534; }
     .status-duplicate { display: block; background: #fef3c7; color: #92400e; }
     .status-error { display: block; background: #fee2e2; color: #991b1b; }
@@ -72,11 +86,13 @@
     table.summary-table th { background: #f1f5f9; color: var(--muted); font-size: 0.76rem; text-transform: uppercase; }
     table.summary-table td:first-child, table.summary-table th:first-child { text-align: left; font-weight: 600; }
     table.summary-table tr.clickable:hover { background: #f8fafc; cursor: pointer; }
+
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <header>
-    <h1>QR Attendance Scanner</h1>
+    <h1>QR & Face Attendance</h1>
     <p id="dateLabel">Loading...</p>
   </header>
 
@@ -100,15 +116,56 @@
   </div>
 
   <div class="card">
-    <div id="reader"></div>
-    <div class="controls">
-      <button class="btn-primary" id="startBtn" onclick="startScanner()">Start Camera</button>
-      <button class="btn-stop" id="stopBtn" onclick="stopScanner()" disabled>Stop Camera</button>
+    <div class="mode-tabs">
+      <button class="mode-btn active" id="modeQr" onclick="setMode('qr')">QR Scan</button>
+      <button class="mode-btn" id="modeFace" onclick="setMode('face')">Face Scan</button>
+      <button class="mode-btn" id="modeEnroll" onclick="setMode('enroll')">Enroll Face</button>
     </div>
 
-    <div class="manual-row">
-      <input type="text" id="manualId" placeholder="Or enter Student ID manually..." />
-      <button class="btn-primary" onclick="submitManual()">Mark</button>
+    <!-- QR MODE -->
+    <div id="qrSection">
+      <div id="reader"></div>
+      <div class="controls">
+        <button class="btn-primary" id="startBtn" onclick="startQrScanner()">Start Camera</button>
+        <button class="btn-stop" id="stopBtn" onclick="stopQrScanner()" disabled>Stop Camera</button>
+      </div>
+      <div class="manual-row">
+        <input type="text" id="manualId" placeholder="Or enter Student ID manually..." />
+        <button class="btn-primary" onclick="submitManual()">Mark</button>
+      </div>
+    </div>
+
+    <!-- FACE SCAN MODE -->
+    <div id="faceSection" class="hidden">
+      <div class="video-wrap">
+        <video id="faceVideo" autoplay muted playsinline></video>
+        <canvas id="faceOverlay"></canvas>
+      </div>
+      <div class="controls">
+        <button class="btn-primary" id="startFaceBtn" onclick="startFaceScan()">Start Face Scan</button>
+        <button class="btn-stop" id="stopFaceBtn" onclick="stopFaceCamera()" disabled>Stop</button>
+      </div>
+      <p class="sub" style="margin-top:8px;text-align:center;" id="faceHint">
+        Tip: Select a specific Class above for faster & more accurate matching.
+      </p>
+    </div>
+
+    <!-- ENROLL FACE MODE -->
+    <div id="enrollSection" class="hidden enroll-box">
+      <select id="enrollStudentSelect">
+        <option value="">Select a student...</option>
+      </select>
+      <div class="video-wrap">
+        <video id="enrollVideo" autoplay muted playsinline></video>
+      </div>
+      <div class="controls">
+        <button class="btn-primary" id="startEnrollCamBtn" onclick="startEnrollCamera()">Open Camera</button>
+        <button class="btn-success" id="captureEnrollBtn" onclick="captureAndEnroll()" disabled>Capture & Save</button>
+      </div>
+      <label class="upload-label">
+        Or upload student's ID photo from gallery
+        <input type="file" id="enrollFileInput" accept="image/*" onchange="enrollFromFile(event)" />
+      </label>
     </div>
 
     <div id="statusBox" class="status-box"></div>
@@ -133,14 +190,23 @@
   <script>
     // PASTE YOUR APPS SCRIPT WEB APP URL (/exec) BELOW:
     const API_URL = "https://script.google.com/macros/s/AKfycbyX2dxPHQ3dwCyaxhr1vNb5Ind-7JZlYPueAFqIgG5z7XVsH-83WKfx5oC3h-AHtxUf/exec";
+    const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/";
 
     let html5QrCode = null;
+    let activeStream = null;
+    let faceScanTimer = null;
+    let modelsLoaded = false;
+
     let isProcessing = false;
     let lastScanned = { id: "", time: 0 };
+    let currentMode = "qr";
     let currentTab = "present";
     let selectedClass = "ALL";
     let selectedDate = "";
-    let dashboardData = { date: "", today: "", classes: [], classSummary: [], presentList: [], absentList: [] };
+    let dashboardData = {
+      date: "", today: "", classes: [], classSummary: [],
+      presentList: [], absentList: [], allStudents: [], faceProfiles: []
+    };
 
     function beep(freq = 880, duration = 120) {
       try {
@@ -162,7 +228,41 @@
       box.textContent = msg;
     }
 
-    function startScanner() {
+    function setMode(mode) {
+      stopQrScanner();
+      stopFaceCamera();
+      currentMode = mode;
+
+      document.getElementById("modeQr").classList.toggle("active", mode === "qr");
+      document.getElementById("modeFace").classList.toggle("active", mode === "face");
+      document.getElementById("modeEnroll").classList.toggle("active", mode === "enroll");
+
+      document.getElementById("qrSection").classList.toggle("hidden", mode !== "qr");
+      document.getElementById("faceSection").classList.toggle("hidden", mode !== "face");
+      document.getElementById("enrollSection").classList.toggle("hidden", mode !== "enroll");
+
+      if (mode === "enroll") populateEnrollDropdown();
+    }
+
+    async function ensureFaceModels() {
+      if (modelsLoaded) return true;
+      showStatus("duplicate", "Loading face AI models (first time takes ~5s)...");
+      try {
+        await Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+          faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+          faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+        ]);
+        modelsLoaded = true;
+        return true;
+      } catch (err) {
+        showStatus("error", "Failed to load face models: " + err.message);
+        return false;
+      }
+    }
+
+    /* ---------- QR SCANNER ---------- */
+    function startQrScanner() {
       if (!html5QrCode) {
         html5QrCode = new Html5Qrcode("reader", {
           formatsToSupport: [ Html5QrcodeSupportedFormats.QR_CODE ]
@@ -171,34 +271,30 @@
       html5QrCode.start(
         { facingMode: "environment" },
         { fps: 10, qrbox: { width: 220, height: 220 } },
-        onScanSuccess
+        onQrSuccess
       ).then(() => {
         document.getElementById("startBtn").disabled = true;
         document.getElementById("stopBtn").disabled = false;
         showStatus("success", "Camera ready. Scan a student ID card.");
-      }).catch(err => {
-        showStatus("error", "Camera error: " + err);
-      });
+      }).catch(err => showStatus("error", "Camera error: " + err));
     }
 
-    function stopScanner() {
-      if (html5QrCode) {
+    function stopQrScanner() {
+      if (html5QrCode && html5QrCode.isScanning) {
         html5QrCode.stop().then(() => {
           document.getElementById("startBtn").disabled = false;
           document.getElementById("stopBtn").disabled = true;
-        });
+        }).catch(() => {});
       }
     }
 
-    function onScanSuccess(decodedText) {
+    function onQrSuccess(decodedText) {
       const raw = String(decodedText || "").trim();
       const match = raw.match(/\b\d{10}\b/);
       const id = match ? match[0] : raw;
 
       const now = Date.now();
-      if (isProcessing || (id === lastScanned.id && now - lastScanned.time < 3000)) {
-        return;
-      }
+      if (isProcessing || (id === lastScanned.id && now - lastScanned.time < 3000)) return;
       lastScanned = { id, time: now };
       sendAttendance(id);
     }
@@ -211,6 +307,184 @@
       sendAttendance(id);
     }
 
+    /* ---------- FACE SCANNER ---------- */
+    async function startFaceScan() {
+      const profiles = (dashboardData.faceProfiles || []).filter(
+        p => selectedClass === "ALL" || p.className === selectedClass
+      );
+      if (!profiles.length) {
+        showStatus("error", "No enrolled faces for this class. Use 'Enroll Face' first.");
+        return;
+      }
+
+      const ok = await ensureFaceModels();
+      if (!ok) return;
+
+      const labeled = profiles.map(p =>
+        new faceapi.LabeledFaceDescriptors(p.id, [new Float32Array(p.descriptor)])
+      );
+      const matcher = new faceapi.FaceMatcher(labeled, 0.48);
+
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 480 } }, audio: false
+        });
+        const video = document.getElementById("faceVideo");
+        video.srcObject = activeStream;
+        await video.play();
+
+        document.getElementById("startFaceBtn").disabled = true;
+        document.getElementById("stopFaceBtn").disabled = false;
+        showStatus("success", `Face scan active (${profiles.length} enrolled). Look at the camera.`);
+
+        const canvas = document.getElementById("faceOverlay");
+        const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+
+        faceScanTimer = setInterval(async () => {
+          if (isProcessing || video.readyState !== 4) return;
+          const det = await faceapi.detectSingleFace(video, options).withFaceLandmarks().withFaceDescriptor();
+          const ctx = canvas.getContext("2d");
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          if (!det) return;
+          const best = matcher.findBestMatch(det.descriptor);
+          const box = det.detection.box;
+          ctx.strokeStyle = best.label === "unknown" ? "#dc2626" : "#16a34a";
+          ctx.lineWidth = 3;
+          ctx.strokeRect(box.x, box.y, box.width, box.height);
+
+          if (best.label !== "unknown") {
+            const now = Date.now();
+            if (best.label === lastScanned.id && now - lastScanned.time < 4000) return;
+            lastScanned = { id: best.label, time: now };
+            sendAttendance(best.label);
+          }
+        }, 700);
+      } catch (err) {
+        showStatus("error", "Camera error: " + err.message);
+      }
+    }
+
+    function stopFaceCamera() {
+      if (faceScanTimer) {
+        clearInterval(faceScanTimer);
+        faceScanTimer = null;
+      }
+      if (activeStream) {
+        activeStream.getTracks().forEach(t => t.stop());
+        activeStream = null;
+      }
+      document.getElementById("startFaceBtn").disabled = false;
+      document.getElementById("stopFaceBtn").disabled = true;
+      document.getElementById("startEnrollCamBtn").disabled = false;
+      document.getElementById("captureEnrollBtn").disabled = true;
+    }
+
+    /* ---------- FACE ENROLLMENT ---------- */
+    function populateEnrollDropdown() {
+      const select = document.getElementById("enrollStudentSelect");
+      const students = (dashboardData.allStudents || []).filter(
+        s => selectedClass === "ALL" || s.className === selectedClass
+      );
+      select.innerHTML = '<option value="">Select a student to enroll...</option>' +
+        students.map(s => {
+          const roll = s.rollNo ? `Roll ${s.rollNo} - ` : "";
+          const tag = s.hasFace ? " ✓" : "";
+          return `<option value="${s.id}">${roll}${s.name} (${s.className})${tag}</option>`;
+        }).join("");
+    }
+
+    async function startEnrollCamera() {
+      const ok = await ensureFaceModels();
+      if (!ok) return;
+      stopFaceCamera();
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 480 } }, audio: false
+        });
+        const video = document.getElementById("enrollVideo");
+        video.srcObject = activeStream;
+        await video.play();
+        document.getElementById("startEnrollCamBtn").disabled = true;
+        document.getElementById("captureEnrollBtn").disabled = false;
+        showStatus("success", "Position face clearly and tap 'Capture & Save'.");
+      } catch (err) {
+        showStatus("error", "Camera error: " + err.message);
+      }
+    }
+
+    async function captureAndEnroll() {
+      const studentId = document.getElementById("enrollStudentSelect").value;
+      if (!studentId) {
+        showStatus("error", "Please select a student first.");
+        return;
+      }
+      const video = document.getElementById("enrollVideo");
+      showStatus("duplicate", "Detecting face...");
+      const det = await faceapi
+        .detectSingleFace(video, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+
+      if (!det) {
+        showStatus("error", "No face detected. Ensure good lighting and look straight at the camera.");
+        return;
+      }
+      await saveFaceDescriptor(studentId, Array.from(det.descriptor));
+    }
+
+    async function enrollFromFile(event) {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+
+      const studentId = document.getElementById("enrollStudentSelect").value;
+      if (!studentId) {
+        showStatus("error", "Please select a student from the dropdown first.");
+        return;
+      }
+      const ok = await ensureFaceModels();
+      if (!ok) return;
+
+      showStatus("duplicate", "Analyzing uploaded photo...");
+      const img = await faceapi.bufferToImage(file);
+      const det = await faceapi
+        .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 }))
+        .withFaceLandmarks()
+        .withFaceDescriptor();
+
+      if (!det) {
+        showStatus("error", "No clear face found in that photo.");
+        return;
+      }
+      await saveFaceDescriptor(studentId, Array.from(det.descriptor));
+    }
+
+    async function saveFaceDescriptor(studentId, descriptor) {
+      showStatus("duplicate", "Saving face data to Google Sheet...");
+      try {
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ action: "enrollFace", studentId: studentId, descriptor: descriptor })
+        });
+        const res = await response.json();
+        if (res.status === "success") {
+          beep(950, 150);
+          showStatus("success", "✓ " + res.message);
+          loadDashboard(selectedDate);
+        } else {
+          beep(250, 300);
+          showStatus("error", "✕ " + res.message);
+        }
+      } catch (err) {
+        showStatus("error", "Network error: " + err.message);
+      }
+    }
+
+    /* ---------- ATTENDANCE & DASHBOARD ---------- */
     async function sendAttendance(studentId) {
       if (API_URL.includes("YOUR_APPS_SCRIPT")) {
         showStatus("error", "Please paste your Apps Script Web App URL into API_URL.");
@@ -228,6 +502,7 @@
           method: "POST",
           headers: { "Content-Type": "text/plain;charset=utf-8" },
           body: JSON.stringify({
+            action: "markAttendance",
             studentId: studentId,
             restrictedClass: restrictParam
           })
@@ -288,6 +563,7 @@
       selectedClass = document.getElementById("classFilter").value;
       updateStrictToggle();
       renderDashboard();
+      if (currentMode === "enroll") populateEnrollDropdown();
     }
 
     function selectClassFromSummary(className) {
@@ -322,6 +598,7 @@
           data.date === data.today ? `Today (${data.date})` : `Viewing Report: ${data.date}`;
 
         populateClassDropdown(data.classes || []);
+        if (currentMode === "enroll") populateEnrollDropdown();
         renderDashboard();
       } catch (err) {
         document.getElementById("dateLabel").textContent = "Failed to load data";
