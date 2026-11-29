@@ -305,8 +305,8 @@
 
       document.getElementById("dateLabel").textContent = "Loading report...";
       const url = dateStr
-  ? `${API_URL}?date=${encodeURIComponent(dateStr)}&_t=${Date.now()}`
-  : `${API_URL}?_t=${Date.now()}`;
+        ? `${API_URL}?date=${encodeURIComponent(dateStr)}&_t=${Date.now()}`
+        : `${API_URL}?_t=${Date.now()}`;
 
       try {
         const response = await fetch(url);
@@ -335,6 +335,19 @@
       document.getElementById("tabAbsent").classList.toggle("active", tab === "absent");
       document.getElementById("tabSummary").classList.toggle("active", tab === "summary");
       renderDashboard();
+    }
+
+    function sortByClassAndRoll(a, b) {
+      const clsCmp = a.className.localeCompare(b.className, undefined, { numeric: true, sensitivity: "base" });
+      if (clsCmp !== 0) return clsCmp;
+      const numA = parseInt(a.rollNo, 10);
+      const numB = parseInt(b.rollNo, 10);
+      const validA = !isNaN(numA);
+      const validB = !isNaN(numB);
+      if (validA && validB && numA !== numB) return numA - numB;
+      if (validA && !validB) return -1;
+      if (!validA && validB) return 1;
+      return a.name.localeCompare(b.name);
     }
 
     function renderDashboard() {
@@ -384,6 +397,7 @@
       }
 
       container.innerHTML = items.map(s => {
+        const rollBadge = s.rollNo ? `Roll ${s.rollNo} • ` : "";
         let rightSide = `<span class="sub">${s.time || "Absent"}</span>`;
         if (currentTab === "absent" && isToday) {
           rightSide = `<button class="mark-btn" onclick="sendAttendance('${s.id}')">Mark P</button>`;
@@ -391,7 +405,7 @@
         return `
           <div class="list-item">
             <div>
-              <div><strong>${s.name}</strong></div>
+              <div><strong>${rollBadge}${s.name}</strong></div>
               <div class="sub">${s.id} • ${s.className}</div>
             </div>
             ${rightSide}
@@ -401,12 +415,15 @@
 
     function exportCSV() {
       const filterFn = s => selectedClass === "ALL" || s.className === selectedClass;
-      const present = dashboardData.presentList.filter(filterFn);
-      const absent = dashboardData.absentList.filter(filterFn);
+      const present = dashboardData.presentList.filter(filterFn).map(s => ({ ...s, status: "Present" }));
+      const absent = dashboardData.absentList.filter(filterFn).map(s => ({ ...s, status: "Absent", time: "-" }));
 
-      const lines = [["Date", "Student ID", "Name", "Class", "Status", "Time"]];
-      present.forEach(s => lines.push([dashboardData.date, s.id, s.name, s.className, "Present", s.time]));
-      absent.forEach(s => lines.push([dashboardData.date, s.id, s.name, s.className, "Absent", "-"]));
+      const combined = [...present, ...absent].sort(sortByClassAndRoll);
+
+      const lines = [["Date", "Roll No", "Student ID", "Name", "Class", "Status", "Time"]];
+      combined.forEach(s => {
+        lines.push([dashboardData.date, s.rollNo || "-", s.id, s.name, s.className, s.status, s.time]);
+      });
 
       const csv = lines.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
