@@ -175,17 +175,18 @@
     }
 
     function onScanSuccess(decodedText) {
-      // Keep only digits (strips extra spaces, labels, or hidden characters)
-      const digitsOnly = decodedText.replace(/\D/g, "");
-      const id = digitsOnly || decodedText.trim();
+  const raw = String(decodedText || "").trim();
+  // Extract a standalone 10-digit Student ID if present; otherwise use raw text
+  const match = raw.match(/\b\d{10}\b/);
+  const id = match ? match[0] : raw;
 
-      const now = Date.now();
-      if (isProcessing || (id === lastScanned.id && now - lastScanned.time < 3000)) {
-        return;
-      }
-      lastScanned = { id, time: now };
-      sendAttendance(id);
-    }
+  const now = Date.now();
+  if (isProcessing || (id === lastScanned.id && now - lastScanned.time < 3000)) {
+    return;
+  }
+  lastScanned = { id, time: now };
+  sendAttendance(id);
+}
 
     function submitManual() {
       const input = document.getElementById("manualId");
