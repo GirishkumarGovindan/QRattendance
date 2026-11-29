@@ -304,7 +304,9 @@
       }
 
       document.getElementById("dateLabel").textContent = "Loading report...";
-      const url = dateStr ? `${API_URL}?date=${encodeURIComponent(dateStr)}` : API_URL;
+      const url = dateStr
+  ? `${API_URL}?date=${encodeURIComponent(dateStr)}&_t=${Date.now()}`
+  : `${API_URL}?_t=${Date.now()}`;
 
       try {
         const response = await fetch(url);
