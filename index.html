@@ -46,7 +46,7 @@
     .video-wrap canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
 
     .controls { display: flex; gap: 8px; margin-top: 10px; }
-    button { flex: 1; padding: 10px 12px; border: none; border-radius: 8px; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
+    button { flex: 1; padding: 10px 8px; border: none; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-success { background: var(--success); color: #fff; }
     .btn-stop { background: #e2e8f0; color: var(--text); }
@@ -142,7 +142,8 @@
         <canvas id="faceOverlay"></canvas>
       </div>
       <div class="controls">
-        <button class="btn-primary" id="startFaceBtn" onclick="startFaceScan()">Start Face Scan</button>
+        <button class="btn-primary" id="startFaceBtn" onclick="startFaceScan()">Start Scan</button>
+        <button class="btn-stop" onclick="toggleCameraFacing()">Switch Cam</button>
         <button class="btn-stop" id="stopFaceBtn" onclick="stopFaceCamera()" disabled>Stop</button>
       </div>
       <p class="sub" style="margin-top:8px;text-align:center;" id="faceHint">
@@ -159,8 +160,9 @@
         <video id="enrollVideo" autoplay muted playsinline></video>
       </div>
       <div class="controls">
-        <button class="btn-primary" id="startEnrollCamBtn" onclick="startEnrollCamera()">Open Camera</button>
-        <button class="btn-success" id="captureEnrollBtn" onclick="captureAndEnroll()" disabled>Capture & Save</button>
+        <button class="btn-primary" id="startEnrollCamBtn" onclick="startEnrollCamera()">Open Cam</button>
+        <button class="btn-stop" onclick="toggleCameraFacing()">Switch Cam</button>
+        <button class="btn-success" id="captureEnrollBtn" onclick="captureAndEnroll()" disabled>Capture</button>
       </div>
       <label class="upload-label">
         Or upload student's ID photo from gallery
@@ -196,6 +198,7 @@
     let activeStream = null;
     let faceScanTimer = null;
     let modelsLoaded = false;
+    let faceFacingMode = "environment"; // "environment" = Back cam, "user" = Front cam
 
     let isProcessing = false;
     let lastScanned = { id: "", time: 0 };
@@ -258,6 +261,20 @@
       } catch (err) {
         showStatus("error", "Failed to load face models: " + err.message);
         return false;
+      }
+    }
+
+    function toggleCameraFacing() {
+      faceFacingMode = faceFacingMode === "environment" ? "user" : "environment";
+      if (activeStream) {
+        if (currentMode === "face") {
+          stopFaceCamera();
+          startFaceScan();
+        } else if (currentMode === "enroll") {
+          startEnrollCamera();
+        }
+      } else {
+        showStatus("success", "Camera set to: " + (faceFacingMode === "environment" ? "Back" : "Front"));
       }
     }
 
@@ -327,7 +344,7 @@
 
       try {
         activeStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 480 } }, audio: false
+          video: { facingMode: { ideal: faceFacingMode }, width: { ideal: 480 } }, audio: false
         });
         const video = document.getElementById("faceVideo");
         video.srcObject = activeStream;
@@ -335,7 +352,7 @@
 
         document.getElementById("startFaceBtn").disabled = true;
         document.getElementById("stopFaceBtn").disabled = false;
-        showStatus("success", `Face scan active (${profiles.length} enrolled). Look at the camera.`);
+        showStatus("success", `Face scan active (${profiles.length} enrolled). Point camera at student.`);
 
         const canvas = document.getElementById("faceOverlay");
         const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
@@ -402,14 +419,14 @@
       stopFaceCamera();
       try {
         activeStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 480 } }, audio: false
+          video: { facingMode: { ideal: faceFacingMode }, width: { ideal: 480 } }, audio: false
         });
         const video = document.getElementById("enrollVideo");
         video.srcObject = activeStream;
         await video.play();
         document.getElementById("startEnrollCamBtn").disabled = true;
         document.getElementById("captureEnrollBtn").disabled = false;
-        showStatus("success", "Position face clearly and tap 'Capture & Save'.");
+        showStatus("success", "Position face clearly and tap 'Capture'.");
       } catch (err) {
         showStatus("error", "Camera error: " + err.message);
       }
