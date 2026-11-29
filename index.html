@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>QR Attendance Scanner</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --primary: #4f46e5;
+      --success: #16a34a;
+      --warn: #d97706;
+      --danger: #dc2626;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #1e293b;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px; max-width: 520px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 14px; }
+    header h1 { font-size: 1.25rem; color: var(--primary); }
+    header p { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
+
+    .card { background: var(--card); border-radius: 12px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 14px; }
+
+    .filter-bar { display: flex; flex-direction: column; gap: 8px; }
+    .filter-row { display: flex; align-items: center; gap: 8px; }
+    .filter-row label { font-size: 0.88rem; font-weight: 600; white-space: nowrap; }
+    .filter-row select {
+      flex: 1; padding: 9px 10px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 0.92rem; background: #fff; color: var(--text);
+    }
+    .strict-row { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); }
+    .strict-row input { width: 16px; height: 16px; accent-color: var(--primary); }
+
+    #reader { width: 100%; border-radius: 10px; overflow: hidden; background: #0f172a; min-height: 240px; }
+
+    .controls { display: flex; gap: 8px; margin-top: 10px; }
+    button { flex: 1; padding: 10px 12px; border: none; border-radius: 8px; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-stop { background: #e2e8f0; color: var(--text); }
+
+    .manual-row { display: flex; gap: 8px; margin-top: 10px; }
+    .manual-row input { flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; }
+    .manual-row button { flex: 0 0 auto; padding: 10px 16px; }
+
+    .status-box { padding: 12px; border-radius: 8px; font-size: 0.92rem; font-weight: 600; text-align: center; margin-top: 10px; display: none; }
+    .status-success { display: block; background: #dcfce7; color: #166534; }
+    .status-duplicate { display: block; background: #fef3c7; color: #92400e; }
+    .status-error { display: block; background: #fee2e2; color: #991b1b; }
+
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; margin-bottom: 12px; }
+    .stat-tile { background: #f1f5f9; padding: 10px 6px; border-radius: 8px; }
+    .stat-num { font-size: 1.3rem; font-weight: 700; }
+    .stat-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; }
+
+    .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+    .tab { flex: 1; padding: 8px; border-radius: 8px; background: #e2e8f0; color: var(--text); font-size: 0.85rem; }
+    .tab.active { background: var(--primary); color: #fff; }
+
+    .list { max-height: 260px; overflow-y: auto; }
+    .list-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 4px; border-bottom: 1px solid #f1f5f9; font-size: 0.88rem; }
+    .list-item:last-child { border-bottom: none; }
+    .sub { font-size: 0.76rem; color: var(--muted); }
+    .mark-btn { flex: 0 0 auto; padding: 5px 10px; font-size: 0.78rem; background: var(--success); color: #fff; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>QR Attendance Scanner</h1>
+    <p id="dateLabel">Loading...</p>
+  </header>
+
+  <div class="card filter-bar">
+    <div class="filter-row">
+      <label for="classFilter">Class:</label>
+      <select id="classFilter" onchange="onClassChange()">
+        <option value="ALL">All Classes</option>
+      </select>
+    </div>
+    <label class="strict-row">
+      <input type="checkbox" id="strictClass" disabled />
+      Only allow scans from the selected class
+    </label>
+  </div>
+
+  <div class="card">
+    <div id="reader"></div>
+    <div class="controls">
+      <button class="btn-primary" id="startBtn" onclick="startScanner()">Start Camera</button>
+      <button class="btn-stop" id="stopBtn" onclick="stopScanner()" disabled>Stop Camera</button>
+    </div>
+
+    <div class="manual-row">
+      <input type="text" id="manualId" placeholder="Or enter Student ID manually..." />
+      <button class="btn-primary" onclick="submitManual()">Mark</button>
+    </div>
+
+    <div id="statusBox" class="status-box"></div>
+  </div>
+
+  <div class="card">
+    <div class="stats">
+      <div class="stat-tile"><div class="stat-num" id="totalCount">-</div><div class="stat-label">Total</div></div>
+      <div class="stat-tile"><div class="stat-num" style="color:var(--success)" id="presentCount">-</div><div class="stat-label">Present</div></div>
+      <div class="stat-tile"><div class="stat-num" style="color:var(--danger)" id="absentCount">-</div><div class="stat-label">Absent</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" id="tabPresent" onclick="switchTab('present')">Present</button>
+      <button class="tab" id="tabAbsent" onclick="switchTab('absent')">Absent</button>
+    </div>
+    <div id="studentList" class="list"></div>
+  </div>
+
+  <script>
+    // PASTE YOUR APPS SCRIPT WEB APP URL (/exec) BELOW:
+    const API_URL = "YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
+
+    let html5QrCode = null;
+    let isProcessing = false;
+    let lastScanned = { id: "", time: 0 };
+    let currentTab = "present";
+    let selectedClass = "ALL";
+    let dashboardData = { classes: [], presentList: [], absentList: [] };
+
+    function beep(freq = 880, duration = 120) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.value = freq;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, duration);
+      } catch (e) {}
+    }
+
+    function showStatus(type, msg) {
+      const box = document.getElementById("statusBox");
+      box.className = "status-box status-" + type;
+      box.textContent = msg;
+    }
+
+    function startScanner() {
+      if (!html5QrCode) {
+        html5QrCode = new Html5Qrcode("reader");
+      }
+      html5QrCode.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        onScanSuccess
+      ).then(() => {
+        document.getElementById("startBtn").disabled = true;
+        document.getElementById("stopBtn").disabled = false;
+        showStatus("success", "Camera ready. Scan a student ID card.");
+      }).catch(err => {
+        showStatus("error", "Camera error: " + err);
+      });
+    }
+
+    function stopScanner() {
+      if (html5QrCode) {
+        html5QrCode.stop().then(() => {
+          document.getElementById("startBtn").disabled = false;
+          document.getElementById("stopBtn").disabled = true;
+        });
+      }
+    }
+
+    function onScanSuccess(decodedText) {
+      const id = decodedText.trim();
+      const now = Date.now();
+      if (isProcessing || (id === lastScanned.id && now - lastScanned.time < 3000)) {
+        return;
+      }
+      lastScanned = { id, time: now };
+      sendAttendance(id);
+    }
+
+    function submitManual() {
+      const input = document.getElementById("manualId");
+      const id = input.value.trim();
+      if (!id) return;
+      input.value = "";
+      sendAttendance(id);
+    }
+
+    async function sendAttendance(studentId) {
+      if (API_URL.includes("YOUR_APPS_SCRIPT")) {
+        showStatus("error", "Please paste your Apps Script Web App URL into API_URL.");
+        return;
+      }
+
+      isProcessing = true;
+      showStatus("duplicate", "Saving ID " + studentId + "...");
+
+      const strictEnabled = document.getElementById("strictClass").checked;
+      const restrictParam = (strictEnabled && selectedClass !== "ALL") ? selectedClass : "ALL";
+
+      try {
+        // text/plain avoids CORS preflight issues with Google Apps Script
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            studentId: studentId,
+            restrictedClass: restrictParam
+          })
+        });
+
+        const res = await response.json();
+        isProcessing = false;
+
+        if (res.status === "success") {
+          beep(950, 140);
+          showStatus("success", "✓ " + res.message);
+          loadDashboard();
+        } else if (res.status === "duplicate") {
+          beep(440, 200);
+          showStatus("duplicate", "⚠ " + res.message);
+        } else {
+          beep(250, 300);
+          showStatus("error", "✕ " + res.message);
+        }
+      } catch (err) {
+        isProcessing = false;
+        beep(250, 300);
+        showStatus("error", "Network error: " + err.message);
+      }
+    }
+
+    function populateClassDropdown(classes) {
+      const select = document.getElementById("classFilter");
+      const previous = selectedClass;
+      select.innerHTML = '<option value="ALL">All Classes</option>' +
+        classes.map(c => `<option value="${c}">${c}</option>`).join("");
+
+      if (classes.includes(previous)) {
+        select.value = previous;
+      } else {
+        select.value = "ALL";
+        selectedClass = "ALL";
+      }
+      updateStrictToggle();
+    }
+
+    function updateStrictToggle() {
+      const checkbox = document.getElementById("strictClass");
+      if (selectedClass === "ALL") {
+        checkbox.checked = false;
+        checkbox.disabled = true;
+      } else {
+        checkbox.disabled = false;
+      }
+    }
+
+    function onClassChange() {
+      selectedClass = document.getElementById("classFilter").value;
+      updateStrictToggle();
+      renderDashboard();
+    }
+
+    async function loadDashboard() {
+      if (API_URL.includes("YOUR_APPS_SCRIPT")) {
+        document.getElementById("dateLabel").textContent = "API URL not configured";
+        return;
+      }
+
+      try {
+        const response = await fetch(API_URL);
+        const data = await response.json();
+        dashboardData = data;
+        document.getElementById("dateLabel").textContent = "Date: " + data.date;
+        populateClassDropdown(data.classes || []);
+        renderDashboard();
+      } catch (err) {
+        document.getElementById("dateLabel").textContent = "Failed to load data";
+        showStatus("error", "Could not connect to Google Sheet: " + err.message);
+      }
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.getElementById("tabPresent").classList.toggle("active", tab === "present");
+      document.getElementById("tabAbsent").classList.toggle("active", tab === "absent");
+      renderDashboard();
+    }
+
+    function renderDashboard() {
+      const filterFn = s => selectedClass === "ALL" || s.className === selectedClass;
+      const filteredPresent = dashboardData.presentList.filter(filterFn);
+      const filteredAbsent = dashboardData.absentList.filter(filterFn);
+
+      document.getElementById("totalCount").textContent = filteredPresent.length + filteredAbsent.length;
+      document.getElementById("presentCount").textContent = filteredPresent.length;
+      document.getElementById("absentCount").textContent = filteredAbsent.length;
+
+      const container = document.getElementById("studentList");
+      const items = currentTab === "present" ? filteredPresent : filteredAbsent;
+
+      if (!items.length) {
+        container.innerHTML = '<div style="text-align:center;padding:16px;color:#64748b;font-size:0.85rem;">No records for this selection.</div>';
+        return;
+      }
+
+      container.innerHTML = items.map(s => {
+        const rightSide = currentTab === "present"
+          ? `<span class="sub">${s.time}</span>`
+          : `<button class="mark-btn" onclick="sendAttendance('${s.id}')">Mark P</button>`;
+        return `
+          <div class="list-item">
+            <div>
+              <div><strong>${s.name}</strong></div>
+              <div class="sub">${s.id} • ${s.className}</div>
+            </div>
+            ${rightSide}
+          </div>`;
+      }).join("");
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>
