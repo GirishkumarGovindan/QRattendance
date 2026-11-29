@@ -24,12 +24,13 @@
 
     .card { background: var(--card); border-radius: 12px; padding: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 14px; }
 
-    .filter-bar { display: flex; flex-direction: column; gap: 8px; }
-    .filter-row { display: flex; align-items: center; gap: 8px; }
-    .filter-row label { font-size: 0.88rem; font-weight: 600; white-space: nowrap; }
-    .filter-row select {
-      flex: 1; padding: 9px 10px; border: 1px solid #cbd5e1;
-      border-radius: 8px; font-size: 0.92rem; background: #fff; color: var(--text);
+    .filter-bar { display: flex; flex-direction: column; gap: 10px; }
+    .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .filter-field { display: flex; flex-direction: column; gap: 4px; }
+    .filter-field label { font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: uppercase; }
+    .filter-field select, .filter-field input[type="date"] {
+      width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1;
+      border-radius: 8px; font-size: 0.9rem; background: #fff; color: var(--text);
     }
     .strict-row { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); }
     .strict-row input { width: 16px; height: 16px; accent-color: var(--primary); }
@@ -40,6 +41,7 @@
     button { flex: 1; padding: 10px 12px; border: none; border-radius: 8px; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-stop { background: #e2e8f0; color: var(--text); }
+    .btn-export { background: #0f766e; color: #fff; margin-top: 10px; width: 100%; font-size: 0.85rem; padding: 9px; }
 
     .manual-row { display: flex; gap: 8px; margin-top: 10px; }
     .manual-row input { flex: 1; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; }
@@ -56,14 +58,20 @@
     .stat-label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; }
 
     .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
-    .tab { flex: 1; padding: 8px; border-radius: 8px; background: #e2e8f0; color: var(--text); font-size: 0.85rem; }
+    .tab { flex: 1; padding: 8px 6px; border-radius: 8px; background: #e2e8f0; color: var(--text); font-size: 0.82rem; }
     .tab.active { background: var(--primary); color: #fff; }
 
-    .list { max-height: 260px; overflow-y: auto; }
+    .list { max-height: 280px; overflow-y: auto; }
     .list-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 4px; border-bottom: 1px solid #f1f5f9; font-size: 0.88rem; }
     .list-item:last-child { border-bottom: none; }
     .sub { font-size: 0.76rem; color: var(--muted); }
     .mark-btn { flex: 0 0 auto; padding: 5px 10px; font-size: 0.78rem; background: var(--success); color: #fff; border-radius: 6px; }
+
+    table.summary-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    table.summary-table th, table.summary-table td { padding: 8px 6px; text-align: center; border-bottom: 1px solid #e2e8f0; }
+    table.summary-table th { background: #f1f5f9; color: var(--muted); font-size: 0.76rem; text-transform: uppercase; }
+    table.summary-table td:first-child, table.summary-table th:first-child { text-align: left; font-weight: 600; }
+    table.summary-table tr.clickable:hover { background: #f8fafc; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -73,11 +81,17 @@
   </header>
 
   <div class="card filter-bar">
-    <div class="filter-row">
-      <label for="classFilter">Class:</label>
-      <select id="classFilter" onchange="onClassChange()">
-        <option value="ALL">All Classes</option>
-      </select>
+    <div class="filter-grid">
+      <div class="filter-field">
+        <label for="dateFilter">Report Date</label>
+        <input type="date" id="dateFilter" onchange="onDateChange()" />
+      </div>
+      <div class="filter-field">
+        <label for="classFilter">Class</label>
+        <select id="classFilter" onchange="onClassChange()">
+          <option value="ALL">All Classes</option>
+        </select>
+      </div>
     </div>
     <label class="strict-row">
       <input type="checkbox" id="strictClass" disabled />
@@ -110,20 +124,23 @@
     <div class="tabs">
       <button class="tab active" id="tabPresent" onclick="switchTab('present')">Present</button>
       <button class="tab" id="tabAbsent" onclick="switchTab('absent')">Absent</button>
+      <button class="tab" id="tabSummary" onclick="switchTab('summary')">Class Report</button>
     </div>
     <div id="studentList" class="list"></div>
+    <button class="btn-export" onclick="exportCSV()">Download CSV Report</button>
   </div>
 
   <script>
     // PASTE YOUR APPS SCRIPT WEB APP URL (/exec) BELOW:
-    const API_URL = "https://script.google.com/macros/s/AKfycbyX2dxPHQ3dwCyaxhr1vNb5Ind-7JZlYPueAFqIgG5z7XVsH-83WKfx5oC3h-AHtxUf/exec";
+    const API_URL = "https://script.google.com/macros/s/AKfycbyX2dxPHQ3dwCyaxhr1vNb5Ind-7JZlYPueAFqIgG5z7XVsH-83WKfx5oC3h-AHtxUf/exechttps://script.google.com/macros/s/AKfycbyX2dxPHQ3dwCyaxhr1vNb5Ind-7JZlYPueAFqIgG5z7XVsH-83WKfx5oC3h-AHtxUf/exec";
 
     let html5QrCode = null;
     let isProcessing = false;
     let lastScanned = { id: "", time: 0 };
     let currentTab = "present";
     let selectedClass = "ALL";
-    let dashboardData = { classes: [], presentList: [], absentList: [] };
+    let selectedDate = "";
+    let dashboardData = { date: "", today: "", classes: [], classSummary: [], presentList: [], absentList: [] };
 
     function beep(freq = 880, duration = 120) {
       try {
@@ -147,7 +164,6 @@
 
     function startScanner() {
       if (!html5QrCode) {
-        // Restrict scanner strictly to QR codes (ignores ID card barcodes)
         html5QrCode = new Html5Qrcode("reader", {
           formatsToSupport: [ Html5QrcodeSupportedFormats.QR_CODE ]
         });
@@ -175,18 +191,17 @@
     }
 
     function onScanSuccess(decodedText) {
-  const raw = String(decodedText || "").trim();
-  // Extract a standalone 10-digit Student ID if present; otherwise use raw text
-  const match = raw.match(/\b\d{10}\b/);
-  const id = match ? match[0] : raw;
+      const raw = String(decodedText || "").trim();
+      const match = raw.match(/\b\d{10}\b/);
+      const id = match ? match[0] : raw;
 
-  const now = Date.now();
-  if (isProcessing || (id === lastScanned.id && now - lastScanned.time < 3000)) {
-    return;
-  }
-  lastScanned = { id, time: now };
-  sendAttendance(id);
-}
+      const now = Date.now();
+      if (isProcessing || (id === lastScanned.id && now - lastScanned.time < 3000)) {
+        return;
+      }
+      lastScanned = { id, time: now };
+      sendAttendance(id);
+    }
 
     function submitManual() {
       const input = document.getElementById("manualId");
@@ -224,7 +239,7 @@
         if (res.status === "success") {
           beep(950, 140);
           showStatus("success", "✓ " + res.message);
-          loadDashboard();
+          loadDashboard(selectedDate);
         } else if (res.status === "duplicate") {
           beep(440, 200);
           showStatus("duplicate", "⚠ " + res.message);
@@ -264,23 +279,46 @@
       }
     }
 
+    function onDateChange() {
+      selectedDate = document.getElementById("dateFilter").value;
+      loadDashboard(selectedDate);
+    }
+
     function onClassChange() {
       selectedClass = document.getElementById("classFilter").value;
       updateStrictToggle();
       renderDashboard();
     }
 
-    async function loadDashboard() {
+    function selectClassFromSummary(className) {
+      selectedClass = className;
+      document.getElementById("classFilter").value = className;
+      updateStrictToggle();
+      switchTab("absent");
+    }
+
+    async function loadDashboard(dateStr = "") {
       if (API_URL.includes("YOUR_APPS_SCRIPT")) {
         document.getElementById("dateLabel").textContent = "API URL not configured";
         return;
       }
 
+      document.getElementById("dateLabel").textContent = "Loading report...";
+      const url = dateStr ? `${API_URL}?date=${encodeURIComponent(dateStr)}` : API_URL;
+
       try {
-        const response = await fetch(API_URL);
+        const response = await fetch(url);
         const data = await response.json();
         dashboardData = data;
-        document.getElementById("dateLabel").textContent = "Date: " + data.date;
+        selectedDate = data.date;
+
+        const dateInput = document.getElementById("dateFilter");
+        dateInput.value = data.date;
+        if (data.today) dateInput.max = data.today;
+
+        document.getElementById("dateLabel").textContent =
+          data.date === data.today ? `Today (${data.date})` : `Viewing Report: ${data.date}`;
+
         populateClassDropdown(data.classes || []);
         renderDashboard();
       } catch (err) {
@@ -293,6 +331,7 @@
       currentTab = tab;
       document.getElementById("tabPresent").classList.toggle("active", tab === "present");
       document.getElementById("tabAbsent").classList.toggle("active", tab === "absent");
+      document.getElementById("tabSummary").classList.toggle("active", tab === "summary");
       renderDashboard();
     }
 
@@ -300,23 +339,53 @@
       const filterFn = s => selectedClass === "ALL" || s.className === selectedClass;
       const filteredPresent = dashboardData.presentList.filter(filterFn);
       const filteredAbsent = dashboardData.absentList.filter(filterFn);
+      const isToday = dashboardData.date === dashboardData.today;
 
       document.getElementById("totalCount").textContent = filteredPresent.length + filteredAbsent.length;
       document.getElementById("presentCount").textContent = filteredPresent.length;
       document.getElementById("absentCount").textContent = filteredAbsent.length;
 
       const container = document.getElementById("studentList");
-      const items = currentTab === "present" ? filteredPresent : filteredAbsent;
 
+      if (currentTab === "summary") {
+        const rows = (dashboardData.classSummary || []).filter(
+          c => selectedClass === "ALL" || c.className === selectedClass
+        );
+        if (!rows.length) {
+          container.innerHTML = '<div style="text-align:center;padding:16px;color:#64748b;font-size:0.85rem;">No class data.</div>';
+          return;
+        }
+        container.innerHTML = `
+          <table class="summary-table">
+            <thead>
+              <tr><th>Class</th><th>Total</th><th>P</th><th>A</th><th>%</th></tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => `
+                <tr class="clickable" onclick="selectClassFromSummary('${r.className}')">
+                  <td>${r.className}</td>
+                  <td>${r.total}</td>
+                  <td style="color:var(--success);font-weight:600;">${r.present}</td>
+                  <td style="color:var(--danger);font-weight:600;">${r.absent}</td>
+                  <td>${r.percent}%</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>`;
+        return;
+      }
+
+      const items = currentTab === "present" ? filteredPresent : filteredAbsent;
       if (!items.length) {
         container.innerHTML = '<div style="text-align:center;padding:16px;color:#64748b;font-size:0.85rem;">No records for this selection.</div>';
         return;
       }
 
       container.innerHTML = items.map(s => {
-        const rightSide = currentTab === "present"
-          ? `<span class="sub">${s.time}</span>`
-          : `<button class="mark-btn" onclick="sendAttendance('${s.id}')">Mark P</button>`;
+        let rightSide = `<span class="sub">${s.time || "Absent"}</span>`;
+        if (currentTab === "absent" && isToday) {
+          rightSide = `<button class="mark-btn" onclick="sendAttendance('${s.id}')">Mark P</button>`;
+        }
         return `
           <div class="list-item">
             <div>
@@ -326,6 +395,24 @@
             ${rightSide}
           </div>`;
       }).join("");
+    }
+
+    function exportCSV() {
+      const filterFn = s => selectedClass === "ALL" || s.className === selectedClass;
+      const present = dashboardData.presentList.filter(filterFn);
+      const absent = dashboardData.absentList.filter(filterFn);
+
+      const lines = [["Date", "Student ID", "Name", "Class", "Status", "Time"]];
+      present.forEach(s => lines.push([dashboardData.date, s.id, s.name, s.className, "Present", s.time]));
+      absent.forEach(s => lines.push([dashboardData.date, s.id, s.name, s.className, "Absent", "-"]));
+
+      const csv = lines.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      const clsTag = selectedClass === "ALL" ? "AllClasses" : selectedClass.replace(/\s+/g, "_");
+      link.download = `Attendance_${dashboardData.date}_${clsTag}.csv`;
+      link.click();
     }
 
     loadDashboard();
