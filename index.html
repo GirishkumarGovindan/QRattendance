@@ -830,7 +830,7 @@
 
     function shareWhatsApp() {
       const filterFn = s => selectedClass === "ALL" || s.className === selectedClass;
-      const present = dashboardData.presentList.filter(filterFn);
+      const present = dashboardData.presentList.filter(filterFn).sort(sortByClassAndRoll);
       const absent = dashboardData.absentList.filter(filterFn).sort(sortByClassAndRoll);
       const total = present.length + absent.length;
       const clsTitle = selectedClass === "ALL" ? "All Classes" : `Class ${selectedClass}`;
@@ -839,17 +839,27 @@
       text += `Date: ${dashboardData.date}\n`;
       text += `Present: ${present.length}/${total} | Absent: ${absent.length}\n`;
 
-      const lateOrOd = present.filter(s => s.status === "Late" || s.status === "OD");
-      if (lateOrOd.length) {
-        text += `\n*Late / OD (${lateOrOd.length}):*\n`;
-        text += lateOrOd.map(s => `- ${s.rollNo ? "Roll " + s.rollNo + " " : ""}${s.name} (${s.status})`).join("\n") + "\n";
+      text += `\n*Present (${present.length}):*\n`;
+      if (present.length) {
+        text += present.map(s => {
+          const roll = s.rollNo ? `Roll ${s.rollNo} ` : "";
+          const cls = selectedClass === "ALL" ? ` (${s.className})` : "";
+          const tag = (s.status && s.status !== "Present") ? ` [${s.status}]` : "";
+          return `- ${roll}${s.name}${cls} – ${s.time}${tag}`;
+        }).join("\n");
+      } else {
+        text += "None";
       }
 
+      text += `\n\n*Absentees (${absent.length}):*\n`;
       if (absent.length) {
-        text += `\n*Absentees (${absent.length}):*\n`;
-        text += absent.map(s => `- ${s.rollNo ? "Roll " + s.rollNo + " " : ""}${s.name}${selectedClass === "ALL" ? " (" + s.className + ")" : ""}`).join("\n");
+        text += absent.map(s => {
+          const roll = s.rollNo ? `Roll ${s.rollNo} ` : "";
+          const cls = selectedClass === "ALL" ? ` (${s.className})` : "";
+          return `- ${roll}${s.name}${cls}`;
+        }).join("\n");
       } else {
-        text += `\nAll students present!`;
+        text += "None (All students present!)";
       }
 
       window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank");
