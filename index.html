@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>QR & Face Attendance</title>
+  <title>QR, Barcode & Face Attendance</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
   <style>
@@ -56,6 +56,11 @@
     .btn-primary { background: var(--primary); color: #fff; }
     .btn-success { background: var(--success); color: #fff; }
     .btn-stop { background: #e2e8f0; color: var(--text); }
+
+    .zoom-bar { display: flex; gap: 6px; margin-top: 8px; }
+    .zoom-btn { flex: 1; padding: 7px 6px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f1f5f9; color: var(--text); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+    .zoom-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .zoom-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
     .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .btn-export { background: #0f766e; color: #fff; font-size: 0.84rem; padding: 10px 8px; }
@@ -112,7 +117,7 @@
 <body>
   <header>
     <div class="header-text">
-      <h1>QR & Face Attendance</h1>
+      <h1>QR, Barcode & Face Attendance</h1>
       <p id="dateLabel">Loading...</p>
     </div>
     <button class="mute-btn" id="muteBtn" onclick="toggleSound()">Sound: ON</button>
@@ -139,7 +144,7 @@
 
   <div class="card">
     <div class="mode-tabs">
-      <button class="mode-btn active" id="modeQr" onclick="setMode('qr')">QR Scan</button>
+      <button class="mode-btn active" id="modeQr" onclick="setMode('qr')">QR / Barcode</button>
       <button class="mode-btn" id="modeFace" onclick="setMode('face')">Face Scan</button>
       <button class="mode-btn" id="modeEnroll" onclick="setMode('enroll')">Enroll Face</button>
     </div>
@@ -153,15 +158,21 @@
       </select>
     </div>
 
-    <!-- QR MODE -->
+    <!-- QR & BARCODE MODE -->
     <div id="qrSection">
       <div id="reader"></div>
       <div class="controls">
         <button class="btn-primary" id="startBtn" onclick="startQrScanner()">Start Camera</button>
-        <button class="btn-stop" id="stopBtn" onclick="stopQrScanner()" disabled>Stop Camera</button>
+        <button class="btn-stop" onclick="toggleQrCamera()">Switch Cam</button>
+        <button class="btn-stop" id="stopBtn" onclick="stopQrScanner()" disabled>Stop</button>
+      </div>
+      <div class="zoom-bar" id="qrZoomBar">
+        <button class="zoom-btn" id="zoom1" onclick="setQrZoom(1)" disabled>1x</button>
+        <button class="zoom-btn active" id="zoom2" onclick="setQrZoom(2)" disabled>2x</button>
+        <button class="zoom-btn" id="zoom3" onclick="setQrZoom(3)" disabled>3x</button>
       </div>
       <div class="manual-row">
-        <input type="text" id="manualId" placeholder="Or enter Student ID manually..." />
+        <input type="text" id="manualId" placeholder="Enter Student ID or Uid manually..." />
         <button class="btn-primary" onclick="submitManual()">Mark</button>
       </div>
     </div>
@@ -229,14 +240,17 @@
 
   <script>
     // PASTE YOUR APPS SCRIPT WEB APP URL (/exec) BELOW:
-    const API_URL = "https://script.google.com/macros/s/AKfycbyX2dxPHQ3dwCyaxhr1vNb5Ind-7JZlYPueAFqIgG5z7XVsH-83WKfx5oC3h-AHtxUf/exec";
+    const API_URL = "YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
     const MODEL_URL = "https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model/";
 
     let html5QrCode = null;
     let activeStream = null;
     let faceScanTimer = null;
     let modelsLoaded = false;
-    let faceFacingMode = "environment";
+
+    let qrZoomLevel = 2;
+    let qrFacingMode = "environment";   // "environment" = Back, "user" = Front
+    let faceFacingMode = "environment"; // "environment" = Back, "user" = Front
     let soundMuted = false;
 
     let isProcessing = false;
@@ -323,25 +337,104 @@
           startEnrollCamera();
         }
       } else {
-        showStatus("success", "Camera set to: " + (faceFacingMode === "environment" ? "Back" : "Front"));
+        showStatus("success", "Face camera set to: " + (faceFacingMode === "environment" ? "Back" : "Front"));
       }
     }
 
-    /* ---------- QR SCANNER ---------- */
+    /* ---------- QR & BARCODE SCANNER ---------- */
+    function updateZoomButtons(enabled, activeLevel) {
+      [1, 2, 3].forEach(lvl => {
+        const btn = document.getElementById("zoom" + lvl);
+        if (!btn) return;
+        btn.disabled = !enabled;
+        btn.classList.toggle("active", lvl === activeLevel);
+      });
+    }
+
+    function setQrZoom(level) {
+      qrZoomLevel = level;
+      if (!html5QrCode || !html5QrCode.isScanning) return;
+      try {
+        const capabilities = html5QrCode.getRunningTrackCameraCapabilities();
+        const zoomFeature = capabilities.zoomFeature();
+        if (zoomFeature.isSupported()) {
+          const clamped = Math.max(zoomFeature.min(), Math.min(level, zoomFeature.max()));
+          zoomFeature.apply(clamped);
+          updateZoomButtons(true, level);
+          showStatus("success", `Camera zoom set to ${clamped.toFixed(1)}x`);
+        } else {
+          updateZoomButtons(false, 1);
+          showStatus("duplicate", "Zoom is not supported by this browser/camera.");
+        }
+      } catch (e) {
+        showStatus("error", "Could not adjust zoom: " + e.message);
+      }
+    }
+
+    function toggleQrCamera() {
+      qrFacingMode = qrFacingMode === "environment" ? "user" : "environment";
+      if (html5QrCode && html5QrCode.isScanning) {
+        html5QrCode.stop().then(() => {
+          startQrScanner();
+        }).catch(() => {});
+      } else {
+        showStatus("success", "QR/Barcode camera set to: " + (qrFacingMode === "environment" ? "Back" : "Front"));
+      }
+    }
+
     function startQrScanner() {
       if (!html5QrCode) {
         html5QrCode = new Html5Qrcode("reader", {
-          formatsToSupport: [ Html5QrcodeSupportedFormats.QR_CODE ]
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.QR_CODE,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.ITF
+          ],
+          experimentalFeatures: { useBarCodeDetectorIfSupported: true }
         });
       }
+
+      const config = {
+        fps: 15,
+        qrbox: function(viewfinderWidth, viewfinderHeight) {
+          return {
+            width: Math.min(280, Math.floor(viewfinderWidth * 0.85)),
+            height: Math.min(160, Math.floor(viewfinderHeight * 0.55))
+          };
+        },
+        videoConstraints: {
+          facingMode: qrFacingMode,
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          focusMode: "continuous"
+        }
+      };
+
       html5QrCode.start(
-        { facingMode: "environment" },
-        { fps: 10, qrbox: { width: 220, height: 220 } },
+        { facingMode: qrFacingMode },
+        config,
         onQrSuccess
       ).then(() => {
         document.getElementById("startBtn").disabled = true;
         document.getElementById("stopBtn").disabled = false;
-        showStatus("success", "Camera ready. Scan a student ID card.");
+
+        try {
+          const capabilities = html5QrCode.getRunningTrackCameraCapabilities();
+          const zoomFeature = capabilities.zoomFeature();
+          if (zoomFeature.isSupported()) {
+            updateZoomButtons(true, qrZoomLevel);
+            const clamped = Math.max(zoomFeature.min(), Math.min(qrZoomLevel, zoomFeature.max()));
+            zoomFeature.apply(clamped);
+          } else {
+            updateZoomButtons(false, 1);
+          }
+        } catch (e) {
+          updateZoomButtons(false, 1);
+        }
+
+        showStatus("success", "Scanner ready. Point at the QR code or bottom Barcode.");
       }).catch(err => showStatus("error", "Camera error: " + err));
     }
 
@@ -350,13 +443,14 @@
         html5QrCode.stop().then(() => {
           document.getElementById("startBtn").disabled = false;
           document.getElementById("stopBtn").disabled = true;
+          updateZoomButtons(false, qrZoomLevel);
         }).catch(() => {});
       }
     }
 
     function onQrSuccess(decodedText) {
       const raw = String(decodedText || "").trim();
-      const match = raw.match(/\b\d{10}\b/);
+      const match = raw.match(/\b\d{10,18}\b/);
       const id = match ? match[0] : raw;
 
       const now = Date.now();
@@ -552,7 +646,7 @@
       }
 
       isProcessing = true;
-      showStatus("duplicate", "Saving ID " + studentId + " (" + status + ")...");
+      showStatus("duplicate", "Saving " + studentId + " (" + status + ")...");
 
       const strictEnabled = document.getElementById("strictClass").checked;
       const restrictParam = (strictEnabled && selectedClass !== "ALL") ? selectedClass : "ALL";
