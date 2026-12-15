@@ -84,6 +84,7 @@
     .zoom-bar { display: flex; gap: 6px; margin-top: 8px; }
     .zoom-btn { flex: 1; padding: 7px 6px; border: 1px solid #cbd5e1; border-radius: 8px; background: #f1f5f9; color: var(--text); font-size: 0.8rem; font-weight: 600; cursor: pointer; }
     .zoom-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .flash-btn.on { background: #f59e0b; color: #fff; border-color: #f59e0b; }
     .zoom-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
     .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
@@ -208,6 +209,7 @@
         <button class="zoom-btn" id="zoom1" onclick="setQrZoom(1)" disabled>1x</button>
         <button class="zoom-btn active" id="zoom2" onclick="setQrZoom(2)" disabled>2x</button>
         <button class="zoom-btn" id="zoom3" onclick="setQrZoom(3)" disabled>3x</button>
+        <button class="zoom-btn flash-btn" id="qrFlashBtn" onclick="toggleQrFlash()" disabled>Flash: OFF</button>
       </div>
       <div class="manual-row">
         <input type="text" id="manualId" placeholder="Enter Student ID or Uid manually..." />
@@ -225,6 +227,9 @@
         <button class="btn-primary" id="startFaceBtn" onclick="startFaceScan()">Start Scan</button>
         <button class="btn-stop" onclick="toggleCameraFacing()">Switch Cam</button>
         <button class="btn-stop" id="stopFaceBtn" onclick="stopFaceCamera()" disabled>Stop</button>
+      </div>
+      <div class="zoom-bar">
+        <button class="zoom-btn flash-btn" id="faceFlashBtn" onclick="toggleStreamFlash()" disabled>Flash: OFF</button>
       </div>
       <p class="sub" style="margin-top:8px;text-align:center;">
         Tip: Select specific Classes above for faster & more accurate matching.
@@ -244,6 +249,9 @@
         <button class="btn-primary" id="startEnrollCamBtn" onclick="startEnrollCamera()">Open Cam</button>
         <button class="btn-stop" onclick="toggleCameraFacing()">Switch Cam</button>
         <button class="btn-success" id="captureEnrollBtn" onclick="captureAndEnroll()" disabled>Capture</button>
+      </div>
+      <div class="zoom-bar" style="margin-top:0;">
+        <button class="zoom-btn flash-btn" id="enrollFlashBtn" onclick="toggleStreamFlash()" disabled>Flash: OFF</button>
       </div>
       <label class="upload-label">
         Or upload student's ID photo from gallery
@@ -287,6 +295,8 @@
     let modelsLoaded = false;
 
     let qrZoomLevel = 2;
+    let qrFlashOn = false;
+    let streamFlashOn = false;
     let qrFacingMode = "environment";
     let faceFacingMode = "environment";
     let soundMuted = false;
@@ -481,6 +491,34 @@
       });
     }
 
+    function updateQrFlashButton(supported, isOn) {
+      const btn = document.getElementById("qrFlashBtn");
+      if (!btn) return;
+      qrFlashOn = !!isOn;
+      btn.disabled = !supported;
+      btn.classList.toggle("on", qrFlashOn);
+      btn.textContent = qrFlashOn ? "Flash: ON" : "Flash: OFF";
+    }
+
+    async function toggleQrFlash() {
+      if (!html5QrCode || !html5QrCode.isScanning) return;
+      try {
+        const capabilities = html5QrCode.getRunningTrackCameraCapabilities();
+        const torchFeature = capabilities.torchFeature();
+        if (torchFeature.isSupported()) {
+          const nextState = !qrFlashOn;
+          await torchFeature.apply(nextState);
+          updateQrFlashButton(true, nextState);
+          showStatus("success", nextState ? "Camera flash turned ON." : "Camera flash turned OFF.");
+        } else {
+          updateQrFlashButton(false, false);
+          showStatus("duplicate", "Flash is not supported on this camera.");
+        }
+      } catch (e) {
+        showStatus("error", "Could not toggle flash: " + e.message);
+      }
+    }
+
     function setQrZoom(level) {
       qrZoomLevel = level;
       if (!html5QrCode || !html5QrCode.isScanning) return;
@@ -505,6 +543,7 @@
       qrFacingMode = qrFacingMode === "environment" ? "user" : "environment";
       if (html5QrCode && html5QrCode.isScanning) {
         html5QrCode.stop().then(() => {
+          updateQrFlashButton(false, false);
           startQrScanner();
         }).catch(() => {});
       } else {
@@ -560,8 +599,12 @@
           } else {
             updateZoomButtons(false, 1);
           }
+
+          const torchFeature = capabilities.torchFeature();
+          updateQrFlashButton(torchFeature.isSupported(), false);
         } catch (e) {
           updateZoomButtons(false, 1);
+          updateQrFlashButton(false, false);
         }
 
         showStatus("success", "Scanner ready. Point at the QR code or bottom Barcode.");
@@ -574,6 +617,7 @@
           document.getElementById("startBtn").disabled = false;
           document.getElementById("stopBtn").disabled = true;
           updateZoomButtons(false, qrZoomLevel);
+          updateQrFlashButton(false, false);
         }).catch(() => {});
       }
     }
@@ -597,7 +641,43 @@
       sendAttendance(id, document.getElementById("scanStatus").value);
     }
 
-    /* ---------- FACE SCANNER ---------- */
+    /* ---------- FACE SCANNER & STREAM FLASH ---------- */
+    function updateStreamFlashButtons(supported, isOn) {
+      streamFlashOn = !!isOn;
+      ["faceFlashBtn", "enrollFlashBtn"].forEach(id => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        btn.disabled = !supported;
+        btn.classList.toggle("on", streamFlashOn);
+        btn.textContent = streamFlashOn ? "Flash: ON" : "Flash: OFF";
+      });
+    }
+
+    function checkAndInitStreamTorch(stream) {
+      try {
+        const track = stream && stream.getVideoTracks()[0];
+        const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+        updateStreamFlashButtons(!!caps.torch, false);
+      } catch (e) {
+        updateStreamFlashButtons(false, false);
+      }
+    }
+
+    async function toggleStreamFlash() {
+      if (!activeStream) return;
+      const track = activeStream.getVideoTracks()[0];
+      if (!track) return;
+      try {
+        const nextState = !streamFlashOn;
+        await track.applyConstraints({ advanced: [{ torch: nextState }] });
+        updateStreamFlashButtons(true, nextState);
+        showStatus("success", nextState ? "Camera flash turned ON." : "Camera flash turned OFF.");
+      } catch (e) {
+        updateStreamFlashButtons(false, false);
+        showStatus("duplicate", "Flash is not supported on this camera.");
+      }
+    }
+
     async function startFaceScan() {
       const profiles = (dashboardData.faceProfiles || []).filter(
         p => matchesSelectedClasses(p.className)
@@ -622,6 +702,7 @@
         const video = document.getElementById("faceVideo");
         video.srcObject = activeStream;
         await video.play();
+        checkAndInitStreamTorch(activeStream);
 
         document.getElementById("startFaceBtn").disabled = true;
         document.getElementById("stopFaceBtn").disabled = false;
@@ -666,6 +747,7 @@
         activeStream.getTracks().forEach(t => t.stop());
         activeStream = null;
       }
+      updateStreamFlashButtons(false, false);
       document.getElementById("startFaceBtn").disabled = false;
       document.getElementById("stopFaceBtn").disabled = true;
       document.getElementById("startEnrollCamBtn").disabled = false;
@@ -703,6 +785,7 @@
         const video = document.getElementById("enrollVideo");
         video.srcObject = activeStream;
         await video.play();
+        checkAndInitStreamTorch(activeStream);
         document.getElementById("startEnrollCamBtn").disabled = true;
         document.getElementById("captureEnrollBtn").disabled = false;
         showStatus("success", "Position face clearly and tap 'Capture'.");
