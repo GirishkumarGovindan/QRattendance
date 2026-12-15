@@ -32,10 +32,34 @@
     .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .filter-field { display: flex; flex-direction: column; gap: 4px; }
     .filter-field label { font-size: 0.76rem; font-weight: 600; color: var(--muted); text-transform: uppercase; }
-    .filter-field select, .filter-field input[type="date"] {
+    .filter-field input[type="date"], .picker-trigger {
       width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1;
-      border-radius: 8px; font-size: 0.9rem; background: #fff; color: var(--text);
+      border-radius: 8px; font-size: 0.88rem; background: #fff; color: var(--text);
+      text-align: left; font-weight: 500;
     }
+    .picker-trigger {
+      display: flex; justify-content: space-between; align-items: center;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .picker-trigger span.label-txt { overflow: hidden; text-overflow: ellipsis; }
+
+    .class-panel {
+      border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px;
+      background: #f8fafc; display: flex; flex-direction: column; gap: 8px;
+    }
+    .class-panel-grid {
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+      max-height: 180px; overflow-y: auto;
+    }
+    .chk-item {
+      display: flex; align-items: center; gap: 7px; padding: 6px 8px;
+      background: #fff; border: 1px solid #e2e8f0; border-radius: 7px;
+      font-size: 0.85rem; cursor: pointer; user-select: none;
+    }
+    .chk-item input { width: 16px; height: 16px; accent-color: var(--primary); }
+    .panel-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .btn-done { flex: 0 0 auto; padding: 6px 14px; background: var(--primary); color: #fff; border-radius: 7px; font-size: 0.8rem; }
+
     .strict-row { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--muted); }
     .strict-row input { width: 16px; height: 16px; accent-color: var(--primary); }
 
@@ -130,15 +154,29 @@
         <input type="date" id="dateFilter" onchange="onDateChange()" />
       </div>
       <div class="filter-field">
-        <label for="classFilter">Class</label>
-        <select id="classFilter" onchange="onClassChange()">
-          <option value="ALL">All Classes</option>
-        </select>
+        <label>Classes</label>
+        <button type="button" class="picker-trigger" id="classPickerBtn" onclick="toggleClassMenu()">
+          <span class="label-txt" id="classPickerLabel">All Classes</span>
+          <span>▾</span>
+        </button>
       </div>
     </div>
+
+    <div id="classMenuPanel" class="class-panel hidden">
+      <label class="chk-item" style="font-weight:600;">
+        <input type="checkbox" id="chkAllClasses" checked onchange="onAllClassesToggle(this.checked)" />
+        All Classes
+      </label>
+      <div id="classCheckboxGrid" class="class-panel-grid"></div>
+      <div class="panel-footer">
+        <span class="sub" id="selectedCountHint">Showing all classes</span>
+        <button type="button" class="btn-done" onclick="toggleClassMenu(false)">Done</button>
+      </div>
+    </div>
+
     <label class="strict-row">
       <input type="checkbox" id="strictClass" disabled />
-      Only allow scans from the selected class
+      <span id="strictLabel">Only allow scans from selected classes</span>
     </label>
   </div>
 
@@ -189,7 +227,7 @@
         <button class="btn-stop" id="stopFaceBtn" onclick="stopFaceCamera()" disabled>Stop</button>
       </div>
       <p class="sub" style="margin-top:8px;text-align:center;">
-        Tip: Select a specific Class above for faster & more accurate matching.
+        Tip: Select specific Classes above for faster & more accurate matching.
       </p>
     </div>
 
@@ -249,20 +287,24 @@
     let modelsLoaded = false;
 
     let qrZoomLevel = 2;
-    let qrFacingMode = "environment";   // "environment" = Back, "user" = Front
-    let faceFacingMode = "environment"; // "environment" = Back, "user" = Front
+    let qrFacingMode = "environment";
+    let faceFacingMode = "environment";
     let soundMuted = false;
 
     let isProcessing = false;
     let lastScanned = { id: "", time: 0 };
     let currentMode = "qr";
     let currentTab = "present";
-    let selectedClass = "ALL";
+    let selectedClasses = []; // Empty array = All Classes
     let selectedDate = "";
     let dashboardData = {
       date: "", today: "", classes: [], classSummary: [],
       presentList: [], absentList: [], allStudents: [], faceProfiles: []
     };
+
+    function matchesSelectedClasses(className) {
+      return selectedClasses.length === 0 || selectedClasses.includes(className);
+    }
 
     function toggleSound() {
       soundMuted = !soundMuted;
@@ -339,6 +381,94 @@
       } else {
         showStatus("success", "Face camera set to: " + (faceFacingMode === "environment" ? "Back" : "Front"));
       }
+    }
+
+    /* ---------- MULTI-CLASS PICKER ---------- */
+    function toggleClassMenu(forceState) {
+      const panel = document.getElementById("classMenuPanel");
+      if (typeof forceState === "boolean") {
+        panel.classList.toggle("hidden", !forceState);
+      } else {
+        panel.classList.toggle("hidden");
+      }
+    }
+
+    function populateClassCheckboxes(classes) {
+      selectedClasses = selectedClasses.filter(c => classes.includes(c));
+      const grid = document.getElementById("classCheckboxGrid");
+
+      grid.innerHTML = classes.map(c => {
+        const checked = selectedClasses.includes(c) ? "checked" : "";
+        return `
+          <label class="chk-item">
+            <input type="checkbox" value="${c}" ${checked} onchange="onSingleClassToggle()" />
+            <span>${c}</span>
+          </label>`;
+      }).join("");
+
+      syncClassPickerUI();
+    }
+
+    function onAllClassesToggle(isChecked) {
+      if (isChecked) {
+        selectedClasses = [];
+        document.querySelectorAll("#classCheckboxGrid input[type='checkbox']").forEach(cb => {
+          cb.checked = false;
+        });
+      }
+      syncClassPickerUI();
+      applyClassFilterChanges();
+    }
+
+    function onSingleClassToggle() {
+      const checkedBoxes = Array.from(
+        document.querySelectorAll("#classCheckboxGrid input[type='checkbox']:checked")
+      );
+      selectedClasses = checkedBoxes.map(cb => cb.value);
+      document.getElementById("chkAllClasses").checked = selectedClasses.length === 0;
+      syncClassPickerUI();
+      applyClassFilterChanges();
+    }
+
+    function syncClassPickerUI() {
+      const labelEl = document.getElementById("classPickerLabel");
+      const hintEl = document.getElementById("selectedCountHint");
+      const strictChk = document.getElementById("strictClass");
+      const strictLbl = document.getElementById("strictLabel");
+
+      document.getElementById("chkAllClasses").checked = selectedClasses.length === 0;
+
+      if (selectedClasses.length === 0) {
+        labelEl.textContent = "All Classes";
+        hintEl.textContent = "Showing all classes";
+        strictChk.checked = false;
+        strictChk.disabled = true;
+        strictLbl.textContent = "Only allow scans from selected classes";
+      } else if (selectedClasses.length <= 2) {
+        labelEl.textContent = selectedClasses.join(", ");
+        hintEl.textContent = `${selectedClasses.length} class${selectedClasses.length > 1 ? "es" : ""} selected`;
+        strictChk.disabled = false;
+        strictLbl.textContent = `Only allow scans from: ${selectedClasses.join(", ")}`;
+      } else {
+        labelEl.textContent = `${selectedClasses.length} Classes Selected`;
+        hintEl.textContent = selectedClasses.join(", ");
+        strictChk.disabled = false;
+        strictLbl.textContent = `Only allow scans from ${selectedClasses.length} selected classes`;
+      }
+    }
+
+    function applyClassFilterChanges() {
+      renderDashboard();
+      if (currentMode === "enroll") populateEnrollDropdown();
+    }
+
+    function selectClassFromSummary(className) {
+      selectedClasses = [className];
+      document.querySelectorAll("#classCheckboxGrid input[type='checkbox']").forEach(cb => {
+        cb.checked = cb.value === className;
+      });
+      syncClassPickerUI();
+      switchTab("absent");
     }
 
     /* ---------- QR & BARCODE SCANNER ---------- */
@@ -470,10 +600,10 @@
     /* ---------- FACE SCANNER ---------- */
     async function startFaceScan() {
       const profiles = (dashboardData.faceProfiles || []).filter(
-        p => selectedClass === "ALL" || p.className === selectedClass
+        p => matchesSelectedClasses(p.className)
       );
       if (!profiles.length) {
-        showStatus("error", "No enrolled faces for this class. Use 'Enroll Face' first.");
+        showStatus("error", "No enrolled faces for the selected class(es). Use 'Enroll Face' first.");
         return;
       }
 
@@ -547,7 +677,7 @@
       const select = document.getElementById("enrollStudentSelect");
       const query = (document.getElementById("enrollSearch").value || "").trim().toLowerCase();
       const students = (dashboardData.allStudents || []).filter(s => {
-        if (selectedClass !== "ALL" && s.className !== selectedClass) return false;
+        if (!matchesSelectedClasses(s.className)) return false;
         if (!query) return true;
         return s.name.toLowerCase().includes(query) ||
                String(s.rollNo).toLowerCase().includes(query) ||
@@ -649,7 +779,7 @@
       showStatus("duplicate", "Saving " + studentId + " (" + status + ")...");
 
       const strictEnabled = document.getElementById("strictClass").checked;
-      const restrictParam = (strictEnabled && selectedClass !== "ALL") ? selectedClass : "ALL";
+      const restrictList = (strictEnabled && selectedClasses.length > 0) ? selectedClasses : [];
 
       try {
         const response = await fetch(API_URL, {
@@ -658,7 +788,7 @@
           body: JSON.stringify({
             action: "markAttendance",
             studentId: studentId,
-            restrictedClass: restrictParam,
+            restrictedClasses: restrictList,
             status: status
           })
         });
@@ -716,48 +846,9 @@
     }
 
     /* ---------- DASHBOARD, SEARCH & REPORTS ---------- */
-    function populateClassDropdown(classes) {
-      const select = document.getElementById("classFilter");
-      const previous = selectedClass;
-      select.innerHTML = '<option value="ALL">All Classes</option>' +
-        classes.map(c => `<option value="${c}">${c}</option>`).join("");
-
-      if (classes.includes(previous)) {
-        select.value = previous;
-      } else {
-        select.value = "ALL";
-        selectedClass = "ALL";
-      }
-      updateStrictToggle();
-    }
-
-    function updateStrictToggle() {
-      const checkbox = document.getElementById("strictClass");
-      if (selectedClass === "ALL") {
-        checkbox.checked = false;
-        checkbox.disabled = true;
-      } else {
-        checkbox.disabled = false;
-      }
-    }
-
     function onDateChange() {
       selectedDate = document.getElementById("dateFilter").value;
       loadDashboard(selectedDate);
-    }
-
-    function onClassChange() {
-      selectedClass = document.getElementById("classFilter").value;
-      updateStrictToggle();
-      renderDashboard();
-      if (currentMode === "enroll") populateEnrollDropdown();
-    }
-
-    function selectClassFromSummary(className) {
-      selectedClass = className;
-      document.getElementById("classFilter").value = className;
-      updateStrictToggle();
-      switchTab("absent");
     }
 
     async function loadDashboard(dateStr = "") {
@@ -784,7 +875,7 @@
         document.getElementById("dateLabel").textContent =
           data.date === data.today ? `Today (${data.date})` : `Viewing Report: ${data.date}`;
 
-        populateClassDropdown(data.classes || []);
+        populateClassCheckboxes(data.classes || []);
         if (currentMode === "enroll") populateEnrollDropdown();
         renderDashboard();
       } catch (err) {
@@ -816,7 +907,7 @@
     }
 
     function renderDashboard() {
-      const classFilterFn = s => selectedClass === "ALL" || s.className === selectedClass;
+      const classFilterFn = s => matchesSelectedClasses(s.className);
       const allClassPresent = dashboardData.presentList.filter(classFilterFn);
       const allClassAbsent = dashboardData.absentList.filter(classFilterFn);
       const isToday = dashboardData.date === dashboardData.today;
@@ -829,7 +920,7 @@
 
       if (currentTab === "summary") {
         const rows = (dashboardData.classSummary || []).filter(
-          c => selectedClass === "ALL" || c.className === selectedClass
+          c => matchesSelectedClasses(c.className)
         );
         if (!rows.length) {
           container.innerHTML = '<div style="text-align:center;padding:16px;color:#64748b;font-size:0.85rem;">No class data.</div>';
@@ -902,7 +993,7 @@
     }
 
     function exportCSV() {
-      const filterFn = s => selectedClass === "ALL" || s.className === selectedClass;
+      const filterFn = s => matchesSelectedClasses(s.className);
       const present = dashboardData.presentList.filter(filterFn).map(s => ({ ...s, status: s.status || "Present" }));
       const absent = dashboardData.absentList.filter(filterFn).map(s => ({ ...s, status: "Absent", time: "-" }));
 
@@ -917,17 +1008,31 @@
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      const clsTag = selectedClass === "ALL" ? "AllClasses" : selectedClass.replace(/\s+/g, "_");
+
+      let clsTag = "AllClasses";
+      if (selectedClasses.length > 0 && selectedClasses.length <= 3) {
+        clsTag = selectedClasses.join("-").replace(/\s+/g, "");
+      } else if (selectedClasses.length > 3) {
+        clsTag = `${selectedClasses.length}_Classes`;
+      }
+
       link.download = `Attendance_${dashboardData.date}_${clsTag}.csv`;
       link.click();
     }
 
     function shareWhatsApp() {
-      const filterFn = s => selectedClass === "ALL" || s.className === selectedClass;
+      const filterFn = s => matchesSelectedClasses(s.className);
       const present = dashboardData.presentList.filter(filterFn).sort(sortByClassAndRoll);
       const absent = dashboardData.absentList.filter(filterFn).sort(sortByClassAndRoll);
       const total = present.length + absent.length;
-      const clsTitle = selectedClass === "ALL" ? "All Classes" : `Class ${selectedClass}`;
+
+      let clsTitle = "All Classes";
+      if (selectedClasses.length === 1) {
+        clsTitle = `Class ${selectedClasses[0]}`;
+      } else if (selectedClasses.length > 1) {
+        clsTitle = `Classes ${selectedClasses.join(", ")}`;
+      }
+      const showClassInLine = selectedClasses.length !== 1;
 
       let text = `*Attendance Report – ${clsTitle}*\n`;
       text += `Date: ${dashboardData.date}\n`;
@@ -937,7 +1042,7 @@
       if (present.length) {
         text += present.map(s => {
           const roll = s.rollNo ? `Roll ${s.rollNo} ` : "";
-          const cls = selectedClass === "ALL" ? ` (${s.className})` : "";
+          const cls = showClassInLine ? ` (${s.className})` : "";
           const tag = (s.status && s.status !== "Present") ? ` [${s.status}]` : "";
           return `- ${roll}${s.name}${cls} – ${s.time}${tag}`;
         }).join("\n");
@@ -949,7 +1054,7 @@
       if (absent.length) {
         text += absent.map(s => {
           const roll = s.rollNo ? `Roll ${s.rollNo} ` : "";
-          const cls = selectedClass === "ALL" ? ` (${s.className})` : "";
+          const cls = showClassInLine ? ` (${s.className})` : "";
           return `- ${roll}${s.name}${cls}`;
         }).join("\n");
       } else {
