@@ -89,7 +89,8 @@
 
     .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .btn-export { background: #0f766e; color: #fff; font-size: 0.84rem; padding: 10px 8px; }
-    .btn-wa { background: #16a34a; color: #fff; font-size: 0.84rem; padding: 10px 8px; }
+    .btn-absent-csv { background: #b91c1c; color: #fff; font-size: 0.84rem; padding: 10px 8px; }
+    .btn-wa { background: #16a34a; color: #fff; font-size: 0.84rem; padding: 10px 8px; width: 100%; margin-top: 8px; }
 
     .manual-row { display: flex; gap: 8px; margin-top: 10px; }
     .manual-row input, .search-input { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.9rem; }
@@ -279,9 +280,10 @@
     <div id="studentList" class="list"></div>
 
     <div class="action-row">
-      <button class="btn-export" onclick="exportCSV()">Download CSV</button>
-      <button class="btn-wa" onclick="shareWhatsApp()">Share WhatsApp</button>
+      <button class="btn-export" onclick="exportCSV()">Full CSV</button>
+      <button class="btn-absent-csv" onclick="exportAbsenteesCSV()">Absentees CSV</button>
     </div>
+    <button class="btn-wa" onclick="shareWhatsApp()">Share WhatsApp</button>
   </div>
 
   <script>
@@ -1075,6 +1077,15 @@
       }).join("");
     }
 
+    function getSelectedClassTag() {
+      if (selectedClasses.length > 0 && selectedClasses.length <= 3) {
+        return selectedClasses.join("-").replace(/\s+/g, "");
+      } else if (selectedClasses.length > 3) {
+        return `${selectedClasses.length}_Classes`;
+      }
+      return "AllClasses";
+    }
+
     function exportCSV() {
       const filterFn = s => matchesSelectedClasses(s.className);
       const present = dashboardData.presentList.filter(filterFn).map(s => ({ ...s, status: s.status || "Present" }));
@@ -1091,15 +1102,35 @@
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
+      link.download = `Attendance_${dashboardData.date}_${getSelectedClassTag()}.csv`;
+      link.click();
+    }
 
-      let clsTag = "AllClasses";
-      if (selectedClasses.length > 0 && selectedClasses.length <= 3) {
-        clsTag = selectedClasses.join("-").replace(/\s+/g, "");
-      } else if (selectedClasses.length > 3) {
-        clsTag = `${selectedClasses.length}_Classes`;
+    function exportAbsenteesCSV() {
+      const filterFn = s => matchesSelectedClasses(s.className);
+      const absent = dashboardData.absentList.filter(filterFn).sort(sortByClassAndRoll);
+
+      if (!absent.length) {
+        showStatus("success", "No absentees for " + dashboardData.date + "!");
+        return;
       }
 
-      link.download = `Attendance_${dashboardData.date}_${clsTag}.csv`;
+      const lines = [["Sr. No.", "Date", "Roll No", "Name of the Student", "Class"]];
+      absent.forEach((s, index) => {
+        lines.push([
+          index + 1,
+          dashboardData.date,
+          s.rollNo || "-",
+          s.name,
+          s.className
+        ]);
+      });
+
+      const csv = lines.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `Absentees_${dashboardData.date}_${getSelectedClassTag()}.csv`;
       link.click();
     }
 
