@@ -90,6 +90,8 @@
     .action-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
     .btn-export { background: #0f766e; color: #fff; font-size: 0.84rem; padding: 10px 8px; }
     .btn-absent-csv { background: #b91c1c; color: #fff; font-size: 0.84rem; padding: 10px 8px; }
+    .btn-late-csv { background: var(--warn); color: #fff; font-size: 0.84rem; padding: 10px 8px; }
+    .btn-od-csv { background: var(--info); color: #fff; font-size: 0.84rem; padding: 10px 8px; }
     .btn-wa { background: #16a34a; color: #fff; font-size: 0.84rem; padding: 10px 8px; width: 100%; margin-top: 8px; }
 
     .manual-row { display: flex; gap: 8px; margin-top: 10px; }
@@ -282,6 +284,10 @@
     <div class="action-row">
       <button class="btn-export" onclick="exportCSV()">Full CSV</button>
       <button class="btn-absent-csv" onclick="exportAbsenteesCSV()">Absentees CSV</button>
+    </div>
+    <div class="action-row">
+      <button class="btn-late-csv" onclick="exportByStatusCSV('Late')">Late CSV</button>
+      <button class="btn-od-csv" onclick="exportByStatusCSV('OD')">OD CSV</button>
     </div>
     <button class="btn-wa" onclick="shareWhatsApp()">Share WhatsApp</button>
   </div>
@@ -1132,6 +1138,42 @@
       link.href = URL.createObjectURL(blob);
       link.download = `Absentees_${dashboardData.date}_${getSelectedClassTag()}.csv`;
       link.click();
+    }
+
+    function exportByStatusCSV(targetStatus) {
+      const filterFn = s =>
+        matchesSelectedClasses(s.className) &&
+        String(s.status || "").trim().toLowerCase() === targetStatus.toLowerCase();
+
+      const rows = dashboardData.presentList.filter(filterFn).sort(sortByClassAndRoll);
+
+      if (!rows.length) {
+        showStatus("duplicate", `No ${targetStatus} students for ${dashboardData.date}.`);
+        return;
+      }
+
+      const lines = [["Sr. No.", "Date", "Roll No", "Student ID", "Name of the Student", "Class", "Status", "Time"]];
+      rows.forEach((s, index) => {
+        lines.push([
+          index + 1,
+          dashboardData.date,
+          s.rollNo || "-",
+          s.id,
+          s.name,
+          s.className,
+          s.status,
+          s.time || "-"
+        ]);
+      });
+
+      const csv = lines.map(row => row.map(v => `"${String(v ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const link = document.createElement("a");
+      const url = URL.createObjectURL(blob);
+      link.href = url;
+      link.download = `${targetStatus}_${dashboardData.date}_${getSelectedClassTag()}.csv`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     function shareWhatsApp() {
